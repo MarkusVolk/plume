@@ -167,6 +167,9 @@ namespace plume {
     std::shared_ptr<const LineLayout> layoutOf(std::size_t line);
     std::shared_ptr<const LineLayout> build(std::string_view source);
     void dropLayouts();
+    // The width of every printable ASCII character and Latin-1 letter when the font gives them all
+    // the same, else 0.
+    float gridAdvance();
     float lineHeight(std::size_t line);
     Caret caretAt(std::size_t offset);
     std::size_t offsetAt(std::size_t line, std::size_t row, float x);
@@ -220,6 +223,7 @@ namespace plume {
 
     // Layouts by line text, valid for the metrics below.
     std::unordered_map<std::string, std::shared_ptr<const LineLayout>> m_layouts;
+    std::optional<float> m_gridAdvance;
     Renderer* m_renderer = nullptr;
     float m_wrapWidth = 0.0F;
     float m_rowHeight = 18.0F;

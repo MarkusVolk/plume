@@ -90,6 +90,12 @@ namespace {
     return count;
   }
 
+  // Bytes of printable ASCII and of U+00C0 to U+00FF; every other character has a byte that is not.
+  bool onGrid(char byte) {
+    const auto value = static_cast<unsigned char>(byte);
+    return (value >= 0x20 && value < 0x7F) || (value >= 0x80 && value < 0xC0) || value == 0xC3;
+  }
+
   bool blank(char byte) { return byte == ' ' || byte == '\t'; }
 
   std::string utf8(std::uint32_t codepoint) {
@@ -281,6 +287,29 @@ void plume::TextView::setOptions(const TextViewOptions& options) {
 void plume::TextView::dropLayouts() {
   m_layouts.clear();
   m_visible.clear();
+  m_gridAdvance.reset();
+}
+
+float plume::TextView::gridAdvance() {
+  if (!m_gridAdvance && m_renderer) {
+    std::string sample;
+    std::vector<std::size_t> offsets{0};
+    for (std::uint32_t character = 0x20; character <= 0xFF; character = character == 0x7E ? 0xC0 : character + 1) {
+      sample += utf8(character);
+      offsets.push_back(sample.size());
+    }
+    std::vector<float> measured;
+    const TextFont font{.weight = FontWeight::Normal, .family = m_options.fontFamily, .features = {}};
+    m_renderer->measureTextCursorStops(sample, m_options.fontSize, offsets, measured, font);
+    float advance = measured.size() == offsets.size() ? measured.back() / static_cast<float>(offsets.size() - 1) : 0.0F;
+    for (std::size_t i = 0; i < measured.size() && advance > 0.0F; ++i) {
+      if (std::abs(measured[i] - advance * static_cast<float>(i)) > 0.05F) {
+        advance = 0.0F;
+      }
+    }
+    m_gridAdvance = advance;
+  }
+  return m_gridAdvance.value_or(0.0F);
 }
 
 void plume::TextView::setSelection(Selection selection, bool reveal) {
@@ -386,18 +415,28 @@ std::shared_ptr<const plume::TextView::LineLayout> plume::TextView::build(std::s
   layout->x.assign(count, 0.0F);
   std::vector<std::size_t> offsets;
   std::vector<float> measured;
+  const float grid = gridAdvance();
   for (std::size_t from = 0; from + 1 < count;) {
     const std::size_t to = pieceEnd(from, count - 1);
+    const auto piece = std::string_view(layout->display).substr(layout->shown[from], layout->shown[to] - layout->shown[from]);
+    // Asking for every stop takes a walk along the piece each time, so plain text in a font with
+    // one width is counted instead.
+    if (grid > 0.0F && std::ranges::all_of(piece, onGrid)) {
+      std::size_t cells = 0;
+      for (std::size_t i = from + 1; i <= to; ++i) {
+        cells += utf8Length(std::string_view(layout->display).substr(layout->shown[i - 1], layout->shown[i] - layout->shown[i - 1]));
+        layout->x[i] = layout->x[from] + grid * static_cast<float>(cells);
+      }
+      from = to;
+      continue;
+    }
     offsets.clear();
     for (std::size_t i = from; i <= to; ++i) {
       offsets.push_back(layout->shown[i] - layout->shown[from]);
     }
     measured.clear();
     if (m_renderer) {
-      m_renderer->measureTextCursorStops(
-          std::string_view(layout->display).substr(layout->shown[from], layout->shown[to] - layout->shown[from]),
-          m_options.fontSize, offsets, measured, font
-      );
+      m_renderer->measureTextCursorStops(piece, m_options.fontSize, offsets, measured, font);
     }
     for (std::size_t i = from + 1; i <= to; ++i) {
       const std::size_t at = i - from;
