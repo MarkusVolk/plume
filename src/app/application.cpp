@@ -6,6 +6,7 @@
 #include "app/palette_watcher.h"
 #include "app/settings.h"
 #include "core/application_identity.h"
+#include "core/files/file_watcher.h"
 #include "core/files/resource_paths.h"
 #include "core/input/key_modifiers.h"
 #include "core/input/key_symbols.h"
@@ -23,8 +24,10 @@
 #include "render/animation/animation_manager.h"
 #include "render/gl_shared_context.h"
 #include "render/render_context.h"
+#include "render/text/system_font.h"
 #include "ui/controls/input.h"
 #include "ui/palette_file.h"
+#include "ui/style.h"
 #include "ui/text_view.h"
 #include "wayland/text_input_service.h"
 #include "wayland/wayland_connection.h"
@@ -89,6 +92,16 @@ namespace {
     setUiStrings({.keyName = {}, .selectPlaceholder = [] { return std::string("Select…"); }});
     setPalette(plume::defaultPalette());
   }
+
+  // Applies the desktop's font family and size to all text; true if it changed.
+  bool applySystemFont(RenderContext& renderer) {
+    if (!text::refreshSystemFont()) {
+      return false;
+    }
+    renderer.setTextFontFamily(text::resolveFontFamily(""));
+    renderer.setTextScale(text::currentSystemFont().textScale(Style::fontSizeBody));
+    return true;
+  }
 } // namespace
 
 int plume::runApplication(const std::vector<std::string>& files) {
@@ -148,6 +161,7 @@ int plume::runApplication(const std::vector<std::string>& files) {
     graphics.initialize(connection.display());
     RenderContext renderer;
     renderer.initialize(graphics);
+    applySystemFont(renderer);
     PaletteWatcher palette;
     AnimationManager animations;
     FilePortal portal;
@@ -191,7 +205,20 @@ int plume::runApplication(const std::vector<std::string>& files) {
     DeferredCallPollSource deferred;
     TimerPollSource timers;
     KeyRepeatPollSource repeat(connection);
-    MainLoop loop(connection, {&deferred, &timers, &repeat, &glib}, [&window] {
+    FileWatcher fontFiles;
+    for (const auto& file : text::systemFontWatchFiles()) {
+      fontFiles.watch(
+          file,
+          [&window, &renderer] {
+            if (applySystemFont(renderer)) {
+              window.fontChanged();
+            }
+          },
+          FileWatcher::WatchTrigger::WriteCompleted
+      );
+    }
+    FileWatchPollSource fontWatch(fontFiles);
+    MainLoop loop(connection, {&deferred, &timers, &repeat, &glib, &fontWatch}, [&window] {
       if (g_stopRequested && window.running()) {
         window.close();
       }

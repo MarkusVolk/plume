@@ -65,6 +65,8 @@ namespace plume {
     wl_surface* surface() const { return m_surface.wlSurface(); }
     // Writes the drafts of unsaved texts and the list of tabs, so the next start brings them back.
     void saveSession(bool force);
+    // The desktop's font or its size changed.
+    void fontChanged();
     void setOnQuit(std::function<void()> callback) { m_onQuit = std::move(callback); }
 
     void keyboard(const KeyboardEvent& event);
@@ -103,6 +105,7 @@ namespace plume {
     void prepare();
     void build();
     void rebuildStrip();
+    TextViewOptions viewOptions() const;
     void layoutStrip(Renderer& renderer, float width);
     void scrollTabs(float tabs);
     // Whole notches of the wheel so far, a touchpad counted the same way.

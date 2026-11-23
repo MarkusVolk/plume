@@ -182,7 +182,7 @@ plume::EditorWindow::Tab& plume::EditorWindow::addTab() {
   tab->detached = std::make_unique<TextView>();
   tab->view = tab->detached.get();
   tab->view->setParticipatesInLayout(false);
-  tab->view->setOptions(m_settings.editor);
+  tab->view->setOptions(viewOptions());
   tab->view->setDocument(tab->document.get());
   tab->view->setModifiers(m_modifiers);
   tab->view->setOnChange([this] { requestUpdate(); });
@@ -527,9 +527,26 @@ void plume::EditorWindow::saveSession(bool force) {
 
 void plume::EditorWindow::applyOptions() {
   for (const auto& tab : m_tabs) {
-    tab->view->setOptions(m_settings.editor);
+    tab->view->setOptions(viewOptions());
   }
   m_services.settings.save(m_settings);
+  requestUpdate();
+}
+
+plume::TextViewOptions plume::EditorWindow::viewOptions() const {
+  // The size of the text is the user's own; the desktop's scale is for what is around it.
+  TextViewOptions options = m_settings.editor;
+  options.fontSize /= m_services.renderer.textScale();
+  return options;
+}
+
+void plume::EditorWindow::fontChanged() {
+  for (const auto& tab : m_tabs) {
+    tab->view->setOptions(viewOptions());
+  }
+  if (m_menu.isOpen()) {
+    m_menu.close();
+  }
   requestUpdate();
 }
 
