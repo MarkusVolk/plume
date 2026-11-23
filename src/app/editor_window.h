@@ -103,6 +103,8 @@ namespace plume {
     void prepare();
     void build();
     void rebuildStrip();
+    void layoutStrip(Renderer& renderer, float width);
+    void scrollTabs(float tabs);
     void mount(std::size_t index);
     void select(std::size_t index);
     void requestClose(std::size_t index);
@@ -147,6 +149,12 @@ namespace plume {
     std::unique_ptr<Node> m_root;
     Flex* m_strip = nullptr;
     ScrollView* m_tabScroll = nullptr;
+    Button* m_activeTabButton = nullptr;
+    Button* m_tabsLeft = nullptr;
+    Button* m_tabsRight = nullptr;
+    std::size_t m_tabsShown = 0;
+    // Wheel travel over the tabs that has not made a whole tab yet.
+    float m_tabWheel = 0.0F;
     Button* m_menuButton = nullptr;
     Flex* m_statusBar = nullptr;
     Label* m_statusText = nullptr;

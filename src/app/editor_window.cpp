@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <format>
 #include <linux/input-event-codes.h>
@@ -30,6 +31,10 @@ namespace {
   constexpr float kStatusHeight = 28.0F;
   constexpr float kSearchWidth = 440.0F;
   constexpr float kTabWidth = 200.0F;
+  // From one tab to the next.
+  constexpr float kTabStep = kTabWidth + Style::spaceXs;
+  // Touchpad travel over the tabs that moves them by one.
+  constexpr float kTabSwipe = 30.0F;
   constexpr auto kAutosaveInterval = std::chrono::seconds(3);
   constexpr auto kStatusTime = std::chrono::seconds(6);
   constexpr auto kMenuReopenGuard = std::chrono::milliseconds(250);
@@ -1126,9 +1131,7 @@ void plume::EditorWindow::rebuildStrip() {
        .scrollbarVisible = false,
        .viewportPaddingH = 0.0F,
        .viewportPaddingV = 0.0F,
-       .fillWidth = true,
-       .fillHeight = true,
-       .flexGrow = 1}
+       .fillHeight = true}
   );
   auto tabs = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs, .height = kStripHeight});
   scroll->content()->setDirection(FlexDirection::Horizontal);
@@ -1189,20 +1192,32 @@ void plume::EditorWindow::rebuildStrip() {
     );
     tabs->addChild(std::move(tab));
   }
-  tabs->addChild(
-      ui::button(
-          {.glyph = "plus",
-           .controlHeight = Style::controlHeightSm,
-           .variant = ButtonVariant::Ghost,
-           .tooltip = "New tab (Ctrl+T)",
-           .onClick = [this] { newTab(); }}
-      )
-  );
   scroll->content()->addChild(std::move(tabs));
-  scroll->requestScrollToOffset(scrollOffset);
+  // A rebuild in the middle of scrolling lands on a whole tab.
+  scroll->requestScrollToOffset(std::round(scrollOffset / kTabStep) * kTabStep);
+  scroll->setOnScrollChanged([this](float) { requestUpdate(); });
+  m_activeTabButton = selectedButton;
   if (selectedButton) {
     scroll->requestScrollIntoView(selectedButton);
   }
+  // Every button of the strip is as wide as the next: layoutStrip() counts them.
+  const auto control = [](Button** out, const char* glyph, const char* tooltip, std::function<void()> click) {
+    return ui::button(
+        {.out = out,
+         .glyph = glyph,
+         .controlHeight = Style::controlHeightSm,
+         .variant = ButtonVariant::Ghost,
+         .tooltip = tooltip,
+         .minWidth = Style::controlHeightSm,
+         .maxWidth = Style::controlHeightSm,
+         .padding = 0.0F,
+         .onClick = std::move(click)}
+    );
+  };
+  // One view of tabs further, with the last one still in sight.
+  const auto page = [this](float direction) {
+    scrollTabs(direction * std::max(1.0F, static_cast<float>(m_tabsShown) - 1.0F));
+  };
   auto strip = ui::row(
       {.out = &m_strip,
        .align = FlexAlign::Center,
@@ -1211,38 +1226,46 @@ void plume::EditorWindow::rebuildStrip() {
        .fill = colorSpecFromRole(ColorRole::SurfaceContainerLow),
        .height = kStripHeight,
        .participatesInLayout = false},
+      control(&m_tabsLeft, "chevron-left", "Earlier tabs", [page] { page(-1.0F); }),
       std::move(scroll),
-      ui::button(
-          {.out = &m_menuButton,
-           .glyph = "menu-2",
-           .controlHeight = Style::controlHeightSm,
-           .variant = ButtonVariant::Ghost,
-           .tooltip = "Menu (F10)",
-           .onClick = [this] {
-             // The click that dismissed the open menu must not open it again.
-             if (std::chrono::steady_clock::now() - m_menuClosedAt > kMenuReopenGuard) {
-               showMainMenu();
-             }
-           }}
-      )
+      control(&m_tabsRight, "chevron-right", "Later tabs", [page] { page(1.0F); }),
+      control(nullptr, "plus", "New tab (Ctrl+T)", [this] { newTab(); }),
+      ui::spacer(),
+      control(&m_menuButton, "menu-2", "Menu (F10)", [this] {
+        // The click that dismissed the open menu must not open it again.
+        if (std::chrono::steady_clock::now() - m_menuClosedAt > kMenuReopenGuard) {
+          showMainMenu();
+        }
+      })
   );
   if (decorated) {
-    const auto control = [](const char* glyph, const char* tooltip, std::function<void()> click) {
-      return ui::button(
-          {.glyph = glyph,
-           .controlHeight = Style::controlHeightSm,
-           .variant = ButtonVariant::Ghost,
-           .tooltip = tooltip,
-           .onClick = std::move(click)}
-      );
-    };
-    strip->addChild(control("minus", "Minimize window", [this] { m_surface.minimize(); }));
-    strip->addChild(control("square", "Toggle maximized", [this] { m_surface.toggleMaximized(); }));
-    strip->addChild(control("x", "Close window", [this] { m_surface.close(); }));
+    strip->addChild(control(nullptr, "minus", "Minimize window", [this] { m_surface.minimize(); }));
+    strip->addChild(control(nullptr, "square", "Toggle maximized", [this] { m_surface.toggleMaximized(); }));
+    strip->addChild(control(nullptr, "x", "Close window", [this] { m_surface.close(); }));
   }
   strip->setZIndex(50);
   m_root->addChild(std::move(strip));
 }
+
+void plume::EditorWindow::layoutStrip(Renderer& renderer, float width) {
+  // Only whole tabs show. The arrows are always there, so the tabs stay where they are as others
+  // come and go: earlier and later tabs, new tab, menu and, without server decorations, the three
+  // window buttons.
+  const float buttons = m_stripDecorated ? 7.0F : 4.0F;
+  const float room = width - 2.0F * Style::spaceSm - buttons * (Style::controlHeightSm + Style::spaceXs) - Style::spaceXs;
+  const auto fitting = static_cast<std::size_t>(std::max(1.0F, std::floor((room + Style::spaceXs) / kTabStep)));
+  const std::size_t shown = std::min(m_tabs.size(), fitting);
+  if (shown != m_tabsShown && m_activeTabButton) {
+    m_tabScroll->requestScrollIntoView(m_activeTabButton);
+  }
+  m_tabsShown = shown;
+  m_tabScroll->setSize(static_cast<float>(shown) * kTabStep - Style::spaceXs, kStripHeight);
+  m_strip->arrange(renderer, {0, 0, width, kStripHeight});
+  m_tabsLeft->setEnabled(m_tabScroll->scrollOffset() > 0.5F);
+  m_tabsRight->setEnabled(m_tabScroll->scrollOffset() < m_tabScroll->maxScrollOffset() - 0.5F);
+}
+
+void plume::EditorWindow::scrollTabs(float tabs) { m_tabScroll->scrollBy(tabs * kTabStep); }
 
 void plume::EditorWindow::mount(std::size_t index) {
   if (m_mounted == index) {
@@ -1300,7 +1323,7 @@ void plume::EditorWindow::prepare() {
   const auto width = static_cast<float>(m_surface.width()), height = static_cast<float>(m_surface.height());
   const float bodyHeight = std::max(1.0F, height - kStripHeight - kStatusHeight);
   m_root->arrange(renderer, {0, 0, width, height});
-  m_strip->arrange(renderer, {0, 0, width, kStripHeight});
+  layoutStrip(renderer, width);
   m_statusBar->arrange(renderer, {0, height - kStatusHeight, width, kStatusHeight});
   tab.view->arrange(renderer, {0, kStripHeight, width, bodyHeight});
   if (m_search->visible()) {
@@ -1548,12 +1571,25 @@ void plume::EditorWindow::pointer(const PointerEvent& event) {
     }
     break;
   }
-  case PointerEvent::Type::Axis:
+  case PointerEvent::Type::Axis: {
+    // Over the tabs the wheel moves them, one tab a notch.
+    if (m_tabScroll && !m_dialog && m_tabScroll->containsScenePoint(x, y)) {
+      const float travel = event.axisLines != 0.0F ? event.axisLines : static_cast<float>(event.axisValue) / kTabSwipe;
+      if (travel * m_tabWheel < 0.0F) {
+        m_tabWheel = 0.0F;
+      }
+      m_tabWheel += travel;
+      const float tabs = std::trunc(m_tabWheel);
+      m_tabWheel -= tabs;
+      scrollTabs(tabs);
+      break;
+    }
     m_dispatcher.pointerAxis(
         x, y, event.axis, event.axisSource, event.axisValue, event.axisDiscrete, event.axisValue120, event.axisLines,
         event.axisGestureSerial
     );
     break;
+  }
   }
   requestUpdate();
 }
