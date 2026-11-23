@@ -1231,7 +1231,7 @@ void plume::EditorWindow::rebuildStrip() {
       control(&m_tabsRight, "chevron-right", "Later tabs", [page] { page(1.0F); }),
       control(nullptr, "plus", "New tab (Ctrl+T)", [this] { newTab(); }),
       ui::spacer(),
-      control(&m_menuButton, "menu-2", "Menu (F10)", [this] {
+      control(&m_menuButton, "dots-vertical", "Menu (F10)", [this] {
         // The click that dismissed the open menu must not open it again.
         if (std::chrono::steady_clock::now() - m_menuClosedAt > kMenuReopenGuard) {
           showMainMenu();
