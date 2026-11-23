@@ -24,6 +24,7 @@
 #include <linux/input-event-codes.h>
 #include <stdexcept>
 #include <utility>
+#include <wayland-client-protocol.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace {
@@ -33,8 +34,8 @@ namespace {
   constexpr float kTabWidth = 200.0F;
   // From one tab to the next.
   constexpr float kTabStep = kTabWidth + Style::spaceXs;
-  // Touchpad travel over the tabs that moves them by one.
-  constexpr float kTabSwipe = 30.0F;
+  // Touchpad travel that counts as one notch of the wheel.
+  constexpr float kWheelSwipe = 30.0F;
   constexpr auto kAutosaveInterval = std::chrono::seconds(3);
   constexpr auto kStatusTime = std::chrono::seconds(6);
   constexpr auto kMenuReopenGuard = std::chrono::milliseconds(250);
@@ -1267,6 +1268,17 @@ void plume::EditorWindow::layoutStrip(Renderer& renderer, float width) {
 
 void plume::EditorWindow::scrollTabs(float tabs) { m_tabScroll->scrollBy(tabs * kTabStep); }
 
+float plume::EditorWindow::wheelSteps(const PointerEvent& event) {
+  const float travel = event.axisLines != 0.0F ? event.axisLines : static_cast<float>(event.axisValue) / kWheelSwipe;
+  if (travel * m_wheel < 0.0F) {
+    m_wheel = 0.0F;
+  }
+  m_wheel += travel;
+  const float steps = std::trunc(m_wheel);
+  m_wheel -= steps;
+  return steps;
+}
+
 void plume::EditorWindow::mount(std::size_t index) {
   if (m_mounted == index) {
     return;
@@ -1366,8 +1378,12 @@ void plume::EditorWindow::focus(wl_surface* surface, bool entered) {
   if (entered) {
     m_dispatcher.setTextInputContext(m_surface.wlSurface(), &m_services.textInput);
     checkDisk();
-  } else if (m_tooltip) {
-    m_tooltip->dismiss();
+  } else {
+    // A key let go elsewhere is not told here.
+    modifiers(0);
+    if (m_tooltip) {
+      m_tooltip->dismiss();
+    }
   }
   requestUpdate();
 }
@@ -1574,14 +1590,15 @@ void plume::EditorWindow::pointer(const PointerEvent& event) {
   case PointerEvent::Type::Axis: {
     // Over the tabs the wheel moves them, one tab a notch.
     if (m_tabScroll && !m_dialog && m_tabScroll->containsScenePoint(x, y)) {
-      const float travel = event.axisLines != 0.0F ? event.axisLines : static_cast<float>(event.axisValue) / kTabSwipe;
-      if (travel * m_tabWheel < 0.0F) {
-        m_tabWheel = 0.0F;
+      scrollTabs(wheelSteps(event));
+      break;
+    }
+    if (Tab* tab = active(); tab && m_modifiers == KeyMod::Ctrl && !m_dialog && tab->view->containsScenePoint(x, y)) {
+      if (event.axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+        if (const float steps = wheelSteps(event); steps != 0.0F) {
+          zoom(-steps);
+        }
       }
-      m_tabWheel += travel;
-      const float tabs = std::trunc(m_tabWheel);
-      m_tabWheel -= tabs;
-      scrollTabs(tabs);
       break;
     }
     m_dispatcher.pointerAxis(

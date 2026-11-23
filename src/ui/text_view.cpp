@@ -279,8 +279,12 @@ void plume::TextView::setOptions(const TextViewOptions& options) {
   if (m_options.wrap) {
     m_scrollX = 0.0F;
   }
+  // A caret that was in view stays there; text scrolled to elsewhere stays in view instead.
+  const std::size_t line = cursorLine();
+  if (m_visible.empty() || (line >= m_visible.front().line && line <= m_visible.back().line)) {
+    m_revealCursor = true;
+  }
   dropLayouts();
-  m_revealCursor = true;
   markLayoutDirty();
 }
 

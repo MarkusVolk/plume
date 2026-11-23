@@ -366,5 +366,28 @@ int main() {
     CHECK(Minimap::geometry(200.0, 2.0, 5, 0.0, 5.0, 0.0).linesPerPixel == 0.0);
   }
 
+  {
+    // Another font size keeps the caret in view, or the text scrolled to when the caret is elsewhere.
+    std::string lines;
+    for (int i = 0; i < 100; ++i) {
+      lines += "line\n";
+    }
+    Fixture f(lines);
+    auto options = f.view.options();
+    f.view.scrollToLine(50);
+    f.layout();
+    options.fontSize = 20.0F;
+    f.view.setOptions(options);
+    f.layout();
+    CHECK(f.view.topLine() == 50);
+    f.view.scrollToLine(0);
+    f.layout();
+    f.view.setSelection(Selection::at(f.document.buffer().lineStart(9)));
+    f.layout();
+    f.view.setOptions([&] { options.fontSize = 14.0F; return options; }());
+    f.layout();
+    CHECK(f.view.topLine() == 0);
+  }
+
   return 0;
 }

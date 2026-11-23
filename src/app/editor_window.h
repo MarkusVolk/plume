@@ -105,6 +105,8 @@ namespace plume {
     void rebuildStrip();
     void layoutStrip(Renderer& renderer, float width);
     void scrollTabs(float tabs);
+    // Whole notches of the wheel so far, a touchpad counted the same way.
+    float wheelSteps(const PointerEvent& event);
     void mount(std::size_t index);
     void select(std::size_t index);
     void requestClose(std::size_t index);
@@ -153,8 +155,8 @@ namespace plume {
     Button* m_tabsLeft = nullptr;
     Button* m_tabsRight = nullptr;
     std::size_t m_tabsShown = 0;
-    // Wheel travel over the tabs that has not made a whole tab yet.
-    float m_tabWheel = 0.0F;
+    // Wheel travel that has not made a whole step yet.
+    float m_wheel = 0.0F;
     Button* m_menuButton = nullptr;
     Flex* m_statusBar = nullptr;
     Label* m_statusText = nullptr;

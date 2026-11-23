@@ -30,7 +30,7 @@ newer; grammars are optional, see below).
 | Ctrl+Tab, Ctrl+Shift+Tab, Alt+1…9 | Switch tabs |
 | Ctrl+F, Ctrl+H | Find, Find and Replace |
 | Enter, Shift+Enter, F3, Shift+F3, Ctrl+G | Next and previous match |
-| Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Zoom |
+| Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+wheel | Zoom |
 | F6 | Minimap |
 | F7 | Line numbers |
 | F8 | Wrap lines |
