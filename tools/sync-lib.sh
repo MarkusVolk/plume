@@ -12,5 +12,6 @@ if [[ -n "$(git -C "$root" status --porcelain -- lib)" ]]; then
   exit 1
 fi
 
-rsync -a --delete --exclude /third_party/ "$source/" "$root/lib/"
+# New times for what changed, or the build takes old objects for current.
+rsync -a --no-times --checksum --delete --exclude /third_party/ "$source/" "$root/lib/"
 git -C "$root" status --short -- lib
