@@ -31,6 +31,7 @@ newer; grammars are optional, see below).
 | Ctrl+F, Ctrl+H | Find, Find and Replace |
 | Enter, Shift+Enter, F3, Shift+F3, Ctrl+G | Next and previous match |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Zoom |
+| F6 | Minimap |
 | F7 | Line numbers |
 | F8 | Wrap lines |
 | F9, Shift+F9 | Sort lines ascending, descending (the selected ones, or all) |
@@ -83,6 +84,7 @@ insert_spaces = false
 line_numbers = true
 wrap = true
 highlight_current_line = true
+minimap = true
 auto_indent = true
 syntax_highlighting = true
 ```
@@ -99,7 +101,7 @@ busctl --user call de.flk.Plume /de/flk/Plume org.freedesktop.Application \
 
 Actions: `new-tab`, `open`, `save`, `save-as`, `close-tab`, `quit`, `undo`, `redo`, `cut`, `copy`,
 `paste`, `select-all`, `find`, `replace`, `sort-lines`, `sort-lines-descending`,
-`sort-lines-unique`, `line-numbers`, `wrap`, `highlight-line`, `zoom-in`, `zoom-out`, `zoom-reset`,
+`sort-lines-unique`, `line-numbers`, `wrap`, `highlight-line`, `minimap`, `zoom-in`, `zoom-out`, `zoom-reset`,
 `syntax-highlighting`, `menu`, `insert-text <text>`, `go-to-line <number>`, `select-lines <first>-<last>`, `select-range <anchor>-<cursor>` (bytes),
 `select-tab <number>`, `close-tab <number>` (tabs counted from 1; without a number the one on show).
 

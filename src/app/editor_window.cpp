@@ -65,6 +65,7 @@ enum class plume::EditorWindow::Command : std::int32_t {
   LineNumbers,
   Wrap,
   HighlightLine,
+  Minimap,
   Syntax,
   InsertSpaces,
   TabWidth2,
@@ -581,6 +582,10 @@ void plume::EditorWindow::run(Command command) {
     editor.highlightCurrentLine = !editor.highlightCurrentLine;
     applyOptions();
     break;
+  case Command::Minimap:
+    editor.minimap = !editor.minimap;
+    applyOptions();
+    break;
   case Command::Syntax:
     m_settings.syntaxHighlighting = !m_settings.syntaxHighlighting;
     for (const auto& each : m_tabs) {
@@ -670,6 +675,7 @@ bool plume::EditorWindow::action(const std::string& name, const std::string& par
       {"line-numbers", Command::LineNumbers},
       {"wrap", Command::Wrap},
       {"highlight-line", Command::HighlightLine},
+      {"minimap", Command::Minimap},
       {"syntax-highlighting", Command::Syntax},
       {"zoom-in", Command::ZoomIn},
       {"zoom-out", Command::ZoomOut},
@@ -788,6 +794,7 @@ void plume::EditorWindow::showMainMenu() {
       check(Command::LineNumbers, "Line Numbers", editor.lineNumbers, "F7"),
       check(Command::Wrap, "Wrap Lines", editor.wrap, "F8"),
       check(Command::HighlightLine, "Highlight Current Line", editor.highlightCurrentLine),
+      check(Command::Minimap, "Minimap", editor.minimap, "F6"),
       check(Command::Syntax, "Syntax Highlighting", m_settings.syntaxHighlighting),
       {.id = id(Command::ZoomIn), .label = "Zoom In", .shortcut = "Ctrl++"},
       {.id = id(Command::ZoomOut), .label = "Zoom Out", .shortcut = "Ctrl+-"},
@@ -1461,6 +1468,9 @@ void plume::EditorWindow::keyboard(const KeyboardEvent& event) {
     case XKB_KEY_F3:
       stepSearch(plain);
       return;
+    case XKB_KEY_F6:
+      command = Command::Minimap;
+      break;
     case XKB_KEY_F7:
       command = Command::LineNumbers;
       break;

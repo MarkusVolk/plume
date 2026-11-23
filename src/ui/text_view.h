@@ -27,12 +27,15 @@ class TextClipboard;
 class TextNode;
 
 namespace plume {
+  class Minimap;
+
   struct TextViewOptions {
     std::string fontFamily = "monospace";
     float fontSize = 13.0F;
     bool lineNumbers = true;
     bool wrap = true;
     bool highlightCurrentLine = true;
+    bool minimap = true;
     bool autoIndent = true;
     bool insertSpaces = false;
     int tabWidth = 8;
@@ -102,6 +105,7 @@ namespace plume {
     void setOnContextMenu(std::function<void(float, float)> callback) { m_onContextMenu = std::move(callback); }
 
     InputArea* inputArea() const noexcept { return m_area; }
+    const Minimap* minimap() const noexcept { return m_minimap; }
     static void setClipboard(TextClipboard* clipboard) noexcept;
     // What is marked goes here, and a middle click pastes from it; null without one.
     static void setPrimarySelection(TextClipboard* selection) noexcept;
@@ -252,6 +256,7 @@ namespace plume {
     InputArea* m_area = nullptr;
     Scrollbar* m_vbar = nullptr;
     Scrollbar* m_hbar = nullptr;
+    Minimap* m_minimap = nullptr;
     std::vector<Box*> m_selectionBoxes;
     std::vector<Box*> m_matchBoxes;
     std::vector<TextNode*> m_textNodes;

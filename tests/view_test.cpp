@@ -3,7 +3,9 @@
 #include "core/input/key_modifiers.h"
 #include "core/text_clipboard.h"
 #include "render/core/renderer.h"
+#include "render/core/texture_manager.h"
 #include "text/unicode.h"
+#include "ui/minimap.h"
 #include "ui/text_view.h"
 
 #include <linux/input-event-codes.h>
@@ -12,6 +14,43 @@
 using namespace plume;
 
 namespace {
+  class FakeTextures final : public TextureManager {
+  public:
+    TextureHandle loadFromRgba(const std::uint8_t*, int, int, bool) override { return {}; }
+    TextureHandle loadFromRaw(const std::uint8_t*, std::size_t, int, int, int, PixmapFormat, bool) override { return {}; }
+    TextureHandle loadFromPixels(const std::uint8_t* data, int width, int height, TextureDataFormat, TextureFilter, bool) override {
+      pixels.assign(data, data + static_cast<std::ptrdiff_t>(width) * height * 4);
+      return {.id = TextureId{1}, .width = width, .height = height};
+    }
+    TextureHandle createEmpty(int, int, TextureDataFormat, TextureFilter) override { return {}; }
+    bool replace(
+        TextureHandle& handle, const std::uint8_t* data, int width, int height, TextureDataFormat format, TextureFilter filter,
+        bool mipmap
+    ) override {
+      handle = loadFromPixels(data, width, height, format, filter, mipmap);
+      return true;
+    }
+    bool updateSubImage(
+        TextureHandle& handle, const std::uint8_t* data, int, int, int width, int height, TextureDataFormat format
+    ) override {
+      return replace(handle, data, width, height, format, TextureFilter::Linear, false);
+    }
+    void unload(TextureHandle& handle) override { handle = {}; }
+    void cleanup() override {}
+    void abandonGpuResources() noexcept override {}
+    void probeExtensions() override {}
+    // Anything drawn in this row of the picture?
+    bool inked(std::size_t row, std::size_t width) const {
+      for (std::size_t x = 0; x < width; ++x) {
+        if (pixels[(row * width + x) * 4 + 3] != 0) {
+          return true;
+        }
+      }
+      return false;
+    }
+    std::vector<std::uint8_t> pixels;
+  };
+
   // Every character is 8 px wide and rows are 20 px high, so positions are easy to state.
   class FakeRenderer final : public Renderer {
   public:
@@ -42,7 +81,8 @@ namespace {
       out.clear();
     }
     TextMetrics measureGlyph(char32_t, float) override { return {}; }
-    TextureManager& textureManager() override { std::abort(); }
+    TextureManager& textureManager() override { return textures; }
+    FakeTextures textures;
     float renderScale() const noexcept override { return 1.0F; }
   };
 
@@ -285,5 +325,46 @@ int main() {
     CHECK(f.view.inputArea()->capturesAllKeys());
   }
   TextView::setClipboard(nullptr);
+  {
+    // The minimap of a text shorter than it: lines where they are, clicks and drags scroll.
+    std::string lines;
+    for (int i = 0; i < 60; ++i) {
+      lines += i % 2 == 0 ? "text\n" : "\n";
+    }
+    Fixture f(lines, 600.0F);
+    const Minimap* map = f.view.minimap();
+    CHECK(map->visible() && map->x() == 490.0F);
+    CHECK(f.renderer.textures.inked(0, 110) && !f.renderer.textures.inked(2, 110));
+    CHECK(f.renderer.textures.inked(4, 110) && !f.renderer.textures.inked(150, 110));
+    // 10 of 61 lines fit, one row of them may stay empty past the end.
+    map->inputArea()->dispatchPress(50.0F, 60.0F, BTN_LEFT, true, 0.0F, 0.0F, 1, 1000);
+    f.layout();
+    CHECK(f.view.topLine() == 25);
+    map->inputArea()->dispatchMotion(50.0F, 80.0F);
+    f.layout();
+    CHECK(f.view.topLine() == 35);
+    map->inputArea()->dispatchMotion(50.0F, 900.0F);
+    f.layout();
+    CHECK(f.view.topLine() == 52);
+    map->inputArea()->dispatchPress(50.0F, 900.0F, BTN_LEFT, false, 0.0F, 0.0F, 4, 1030);
+    map->inputArea()->dispatchMotion(50.0F, 10.0F);
+    f.layout();
+    CHECK(f.view.topLine() == 52);
+    auto options = f.view.options();
+    options.minimap = false;
+    f.view.setOptions(options);
+    f.layout();
+    CHECK(!map->visible());
+  }
+  {
+    // A text taller than the minimap goes by as the slider goes from its top to its bottom.
+    const auto start = Minimap::geometry(200.0, 2.0, 1000, 0.0, 10.0, 991.0);
+    CHECK(start.offset == 0.0 && start.sliderTop == 0.0 && start.sliderHeight == 20.0);
+    const auto end = Minimap::geometry(200.0, 2.0, 1000, 991.0, 10.0, 991.0);
+    CHECK(end.offset == 1802.0 && end.sliderTop == 180.0);
+    CHECK(end.linesPerPixel == 991.0 / 180.0);
+    CHECK(Minimap::geometry(200.0, 2.0, 5, 0.0, 5.0, 0.0).linesPerPixel == 0.0);
+  }
+
   return 0;
 }

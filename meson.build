@@ -110,7 +110,7 @@ syntax_dep = declare_dependency(
 
 # The editing surface, without the application around it: the view tests drive it headless.
 view_lib = static_library('plume-view',
-  files('src/ui/text_view.cpp'),
+  files('src/ui/minimap.cpp', 'src/ui/text_view.cpp'),
   include_directories: src_inc,
   dependencies: [text_dep, noctalia_ui_dep],
 )

@@ -50,6 +50,7 @@ void plume::SettingsStore::read(const std::filesystem::path& path) {
   flag("line_numbers", editor.lineNumbers);
   flag("wrap", editor.wrap);
   flag("highlight_current_line", editor.highlightCurrentLine);
+  flag("minimap", editor.minimap);
   flag("auto_indent", editor.autoIndent);
   flag("insert_spaces", editor.insertSpaces);
   flag("syntax_highlighting", m_settings.syntaxHighlighting);
@@ -70,6 +71,7 @@ void plume::SettingsStore::save(const Settings& settings) {
            {"line_numbers", editor.lineNumbers},
            {"wrap", editor.wrap},
            {"highlight_current_line", editor.highlightCurrentLine},
+           {"minimap", editor.minimap},
            {"auto_indent", editor.autoIndent},
            {"insert_spaces", editor.insertSpaces},
            {"syntax_highlighting", settings.syntaxHighlighting},

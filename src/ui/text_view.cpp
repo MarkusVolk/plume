@@ -8,6 +8,7 @@
 #include "text/unicode.h"
 #include "ui/controls/box.h"
 #include "ui/controls/scrollbar.h"
+#include "ui/minimap.h"
 #include "ui/style.h"
 #include "wayland/text_input_service.h"
 
@@ -28,6 +29,9 @@ namespace {
   constexpr float kTextPadding = 8.0F;
   constexpr float kGutterPadding = 10.0F;
   constexpr float kRightPadding = 14.0F;
+  constexpr float kMinimapWidth = 110.0F;
+  // Narrower views keep their room for the text.
+  constexpr float kMinimapMinView = 480.0F;
   constexpr float kLineSpacing = 1.25F;
   constexpr float kCaretWidth = 2.0F;
   constexpr auto kBlinkInterval = std::chrono::milliseconds(530);
@@ -201,6 +205,20 @@ plume::TextView::TextView() {
   hbar->setZIndex(20);
   m_hbar = static_cast<Scrollbar*>(addChild(std::move(hbar)));
 
+  auto minimap = std::make_unique<Minimap>();
+  minimap->setOnScroll([this](double line) { scrollToOffset(static_cast<float>(line * m_rowHeight)); });
+  minimap->setOnWheel([this](const InputArea::PointerData& data) {
+    if (data.axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
+      return false;
+    }
+    scrollBy(data.scrollDelta(m_rowHeight * 3.0F));
+    return true;
+  });
+  minimap->setOnRefresh([this] { markLayoutDirty(); });
+  minimap->setVisible(false);
+  minimap->setZIndex(15);
+  m_minimap = static_cast<Minimap*>(addChild(std::move(minimap)));
+
   m_paletteConn = paletteChanged().connect([this] { applyPalette(); });
 }
 
@@ -210,7 +228,10 @@ plume::TextView::~TextView() {
   }
 }
 
-void plume::TextView::applyPalette() { markLayoutDirty(); }
+void plume::TextView::applyPalette() {
+  m_minimap->invalidate();
+  markLayoutDirty();
+}
 
 void plume::TextView::setDocument(Document* document) {
   if (m_document == document) {
@@ -223,6 +244,7 @@ void plume::TextView::setDocument(Document* document) {
   m_scrollX = 0.0F;
   m_matches.clear();
   m_currentMatch.reset();
+  m_minimap->invalidate();
   clearPreedit();
   dropLayouts();
   markLayoutDirty();
@@ -235,6 +257,7 @@ void plume::TextView::documentReplaced() {
   const std::size_t size = m_document->buffer().size();
   m_selection.anchor = std::min(m_selection.anchor, size);
   m_selection.cursor = std::min(m_selection.cursor, size);
+  m_minimap->invalidate();
   clearPreedit();
   dropLayouts();
   markLayoutDirty();
@@ -661,7 +684,9 @@ void plume::TextView::doLayout(Renderer& renderer) {
   const float gutterWidth = m_options.lineNumbers
       ? std::ceil(kGutterPadding * 2.0F + static_cast<float>(std::max<std::size_t>(3, digits(buffer.lineCount()))) * digitWidth)
       : 0.0F;
-  const float textWidth = std::max(digitWidth, viewWidth - gutterWidth - kTextPadding - kRightPadding);
+  const bool minimap = m_options.minimap && viewWidth >= kMinimapMinView;
+  const float minimapWidth = minimap ? kMinimapWidth : 0.0F;
+  const float textWidth = std::max(digitWidth, viewWidth - gutterWidth - minimapWidth - kTextPadding - kRightPadding);
   const float wrapWidth = m_options.wrap ? textWidth : 0.0F;
   if (wrapWidth != m_wrapWidth
       || rowHeight != m_rowHeight
@@ -698,7 +723,7 @@ void plume::TextView::doLayout(Renderer& renderer) {
   m_gutter->setPosition(0.0F, 0.0F);
   m_gutter->setSize(gutterWidth, viewHeight);
   m_content->setPosition(gutterWidth, 0.0F);
-  m_content->setSize(viewWidth - gutterWidth, viewHeight);
+  m_content->setSize(viewWidth - gutterWidth - minimapWidth, viewHeight);
   m_area->setPosition(0.0F, 0.0F);
   m_area->setFrameSize(viewWidth, viewHeight);
   m_gutterLine->setVisible(m_options.lineNumbers);
@@ -923,7 +948,7 @@ void plume::TextView::doLayout(Renderer& renderer) {
     if (m_options.highlightCurrentLine && m_selection.empty()) {
       m_lineHighlight->setVisible(true);
       m_lineHighlight->setPosition(0.0F, visible.y);
-      m_lineHighlight->setSize(viewWidth - gutterWidth, static_cast<float>(visible.layout->rows.size()) * rowHeight);
+      m_lineHighlight->setSize(viewWidth - gutterWidth - minimapWidth, static_cast<float>(visible.layout->rows.size()) * rowHeight);
     }
     if (!m_preedit.empty()) {
       const LineLayout& layout = *visible.layout;
@@ -946,6 +971,33 @@ void plume::TextView::doLayout(Renderer& renderer) {
   const float lastHeight = lineHeight(lastLine);
   const float maxScroll =
       (static_cast<float>(lastLine) + (lastHeight > 0.0F ? lastOffset / lastHeight : 0.0F)) * rowHeight;
+  // The map is the scroll bar while it shows.
+  m_vbar->setVisible(!minimap);
+  m_minimap->setVisible(minimap);
+  if (minimap) {
+    m_minimap->setPosition(viewWidth - minimapWidth, 0.0F);
+    m_minimap->setFrameSize(minimapWidth, viewHeight);
+    const double top = static_cast<double>(scrollOffset()) / rowHeight;
+    // Lines in view, wrapped ones counted by their visible share.
+    double bottom = top;
+    if (!m_visible.empty()) {
+      const VisibleLine& lastVisible = m_visible.back();
+      const double share = (viewHeight - lastVisible.y) / (static_cast<double>(lastVisible.layout->rows.size()) * rowHeight);
+      bottom = static_cast<double>(lastVisible.line) + std::min(1.0, share);
+    }
+    m_minimap->update(
+        renderer,
+        {.buffer = buffer,
+         .syntax = m_syntax,
+         .colors = colors,
+         .tabWidth = m_options.tabWidth,
+         .top = top,
+         .shown = std::max(1.0, bottom - top),
+         .last = static_cast<double>(maxScroll) / rowHeight,
+         .matches = m_matches,
+         .currentMatch = m_currentMatch}
+    );
+  }
   m_vbar->setPosition(viewWidth - m_vbar->reservedThickness() - 3.0F, 0.0F);
   m_vbar->setSize(m_vbar->reservedThickness(), viewHeight);
   m_vbar->update(viewHeight, maxScroll + viewHeight, scrollOffset());
@@ -1247,6 +1299,7 @@ void plume::TextView::setSyntax(SyntaxSource* syntax) {
 
 void plume::TextView::setMatches(std::vector<Match> matches, std::optional<std::size_t> current) {
   m_matches = std::move(matches);
+  m_minimap->matchesChanged();
   m_currentMatch = current;
   markLayoutDirty();
 }
