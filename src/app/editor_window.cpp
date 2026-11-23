@@ -1223,6 +1223,7 @@ void plume::EditorWindow::rebuildStrip() {
     return ui::button(
         {.out = out,
          .glyph = glyph,
+         .glyphSize = Style::baseGlyphSize,
          .controlHeight = Style::controlHeightSm,
          .variant = ButtonVariant::Ghost,
          .tooltip = tooltip,
